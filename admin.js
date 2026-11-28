@@ -10,19 +10,30 @@ const defaults = [
 let supabase;
 let currentPlans = [];
 
-function showMessage(message) {
+function showLoginMessage(message) {
   $('loginMsg').textContent = message;
 }
 
+function showStatus(message) {
+  $('status').textContent = message;
+}
+
 function isConfigured() {
-  return window.SUPABASE_URL &&
+  return Boolean(
+    window.SUPABASE_URL &&
     window.SUPABASE_PUBLISHABLE_KEY &&
     window.SUPABASE_ADMIN_USER_ID &&
-    window.supabase?.createClient;
+    window.supabase &&
+    window.supabase.createClient
+  );
 }
 
 function isAdmin(user) {
-  return user && user.id === window.SUPABASE_ADMIN_USER_ID;
+  return Boolean(
+    user &&
+    user.id.toLowerCase() ===
+    window.SUPABASE_ADMIN_USER_ID.toLowerCase()
+  );
 }
 
 function showDashboard() {
@@ -42,97 +53,166 @@ async function loadPlans() {
     .order('sort_order', { ascending: true });
 
   if (error) throw error;
-  currentPlans = data || [];
-  draw();
+
+  if (!data || data.length === 0) {
+    throw new Error('لا توجد خطط في جدول site_plans');
+  }
+
+  currentPlans = data;
+  drawPlans();
 }
 
-function draw() {
-  $('fields').innerHTML = currentPlans.map((plan) => `
-    <div class="field">
-      <label>${plan.sort_order}. ${plan.name}</label>
-      <input data-id="${plan.id}" value="${String(plan.price).replaceAll('"', '&quot;')}" aria-label="السعر">
-    </div>
-  `).join('');
+function drawPlans() {
+  const container = $('fields');
+  container.replaceChildren();
+
+  currentPlans.forEach(plan => {
+    const field = document.createElement('div');
+    field.className = 'field';
+
+    const label = document.createElement('label');
+    label.textContent = `${plan.sort_order}. ${plan.name}`;
+
+    const input = document.createElement('input');
+    input.type = 'text';
+    input.value = plan.price ?? '';
+    input.dataset.id = plan.id;
+    input.setAttribute('aria-label', `سعر ${plan.name}`);
+
+    field.append(label, input);
+    container.appendChild(field);
+  });
 }
 
 async function enter() {
   if (!isConfigured()) {
-    showMessage('إعداد Supabase غير مكتمل. راجع ملف supabase-config.js.');
+    showLoginMessage(
+      'إعداد Supabase غير مكتمل. راجع ملف supabase-config.js.'
+    );
     return;
   }
 
   const email = $('email').value.trim();
   const password = $('pass').value;
+
   if (!email || !password) {
-    showMessage('أدخل البريد الإلكتروني وكلمة المرور.');
+    showLoginMessage('أدخل البريد الإلكتروني وكلمة المرور.');
     return;
   }
 
   $('loginBtn').disabled = true;
-  showMessage('جارٍ التحقق من بيانات الدخول...');
-
-  const { data, error } = await supabase.auth.signInWithPassword({ email, password });
-  $('loginBtn').disabled = false;
-
-  if (error) {
-    showMessage('تعذر تسجيل الدخول. تحقق من البريد وكلمة المرور.');
-    return;
-  }
-
-  if (!isAdmin(data.user)) {
-    await supabase.auth.signOut();
-    showMessage('هذا الحساب غير مصرح له بإدارة الموقع.');
-    return;
-  }
+  showLoginMessage('جارٍ التحقق من بيانات الدخول...');
 
   try {
+    const { data, error } = await supabase.auth.signInWithPassword({
+      email,
+      password
+    });
+
+    if (error) {
+      showLoginMessage('فشل تسجيل الدخول. تحقق من البريد وكلمة المرور.');
+      return;
+    }
+
+    if (!isAdmin(data.user)) {
+      await supabase.auth.signOut();
+      showLoginMessage('هذا الحساب غير مصرح له بإدارة الموقع.');
+      return;
+    }
+
     await loadPlans();
     showDashboard();
-    showMessage('');
-  } catch (err) {
-    showMessage('تم تسجيل الدخول، لكن تعذر تحميل الخطط. راجع إعداد جدول site_plans وسياسات RLS.');
+    showLoginMessage('');
+
+  } catch (error) {
+    console.error(error);
+    showLoginMessage(
+      'حدث خطأ أثناء تحميل الخطط. تأكد من إعداد جدول site_plans وسياسات RLS.'
+    );
+  } finally {
+    $('loginBtn').disabled = false;
   }
 }
 
 async function savePlans() {
-  const inputs = [...document.querySelectorAll('#fields input[data-id]')];
-  $('status').textContent = 'جارٍ حفظ التغييرات...';
+  const inputs = document.querySelectorAll('#fields input[data-id]');
 
-  for (const input of inputs) {
-    const { error } = await supabase
-      .from('site_plans')
-      .update({ price: input.value.trim() })
-      .eq('id', Number(input.dataset.id));
-
-    if (error) {
-      $('status').textContent = 'لم يكتمل الحفظ. تحقق من صلاحيات RLS واتصال المشروع.';
-      return;
-    }
+  if (!inputs.length) {
+    showStatus('لا توجد أسعار لحفظها.');
+    return;
   }
 
-  $('status').textContent = 'تم حفظ الأسعار في قاعدة البيانات، وستظهر للزوار بعد تحديث الموقع.';
+  $('save').disabled = true;
+  showStatus('جارٍ حفظ التغييرات...');
+
+  try {
+    for (const input of inputs) {
+      const { data, error } = await supabase
+        .from('site_plans')
+        .update({ price: input.value.trim() })
+        .eq('id', Number(input.dataset.id))
+        .select('id');
+
+      if (error) throw error;
+
+      if (!data || data.length === 0) {
+        throw new Error('لم يتم تحديث أي صف. تحقق من صلاحيات RLS ومعرّف المدير.');
+      }
+    }
+
+    await loadPlans();
+    showStatus('تم حفظ الأسعار بنجاح في قاعدة البيانات.');
+
+  } catch (error) {
+    console.error(error);
+    showStatus('فشل الحفظ: ' + (error.message || 'تحقق من اتصال Supabase والصلاحيات.'));
+  } finally {
+    $('save').disabled = false;
+  }
 }
 
 async function resetPlans() {
-  for (const plan of defaults) {
-    const { error } = await supabase
-      .from('site_plans')
-      .update({ name: plan.name, price: plan.price, note: plan.note, sort_order: plan.sort_order })
-      .eq('id', plan.id);
+  if (!confirm('هل تريد استعادة الأسعار الافتراضية؟')) return;
 
-    if (error) {
-      $('status').textContent = 'تعذرت استعادة القيم الافتراضية. تحقق من صلاحيات RLS.';
-      return;
+  $('reset').disabled = true;
+  showStatus('جارٍ استعادة الأسعار...');
+
+  try {
+    for (const plan of defaults) {
+      const { data, error } = await supabase
+        .from('site_plans')
+        .update({
+          name: plan.name,
+          price: plan.price,
+          note: plan.note,
+          sort_order: plan.sort_order
+        })
+        .eq('id', plan.id)
+        .select('id');
+
+      if (error) throw error;
+
+      if (!data || data.length === 0) {
+        throw new Error('لم يتم تحديث الخطة رقم ' + plan.id);
+      }
     }
-  }
 
-  await loadPlans();
-  $('status').textContent = 'تمت استعادة القيم الافتراضية في قاعدة البيانات.';
+    await loadPlans();
+    showStatus('تمت استعادة الأسعار الافتراضية بنجاح.');
+
+  } catch (error) {
+    console.error(error);
+    showStatus('تعذرت الاستعادة: ' + (error.message || 'خطأ غير معروف.'));
+  } finally {
+    $('reset').disabled = false;
+  }
 }
 
 async function init() {
   if (!isConfigured()) {
-    showMessage('ملف supabase-config.js غير مكتمل أو مكتبة Supabase لم تُحمّل.');
+    showLoginMessage(
+      'لم يتم تحميل إعدادات Supabase. تأكد من ملف supabase-config.js.'
+    );
     return;
   }
 
@@ -142,12 +222,17 @@ async function init() {
   );
 
   $('loginBtn').addEventListener('click', enter);
-  $('pass').addEventListener('keydown', event => {
-    if (event.key === 'Enter') enter();
-  });
+
   $('email').addEventListener('keydown', event => {
     if (event.key === 'Enter') enter();
   });
+
+  $('pass').addEventListener('keydown', event => {
+    if (event.key === 'Enter') enter();
+  });
+
+  $('save').addEventListener('click', savePlans);
+  $('reset').addEventListener('click', resetPlans);
 
   $('logout').addEventListener('click', async () => {
     await supabase.auth.signOut();
@@ -155,20 +240,24 @@ async function init() {
     showLogin();
   });
 
-  $('save').addEventListener('click', savePlans);
-  $('reset').addEventListener('click', resetPlans);
+  try {
+    const { data, error } = await supabase.auth.getSession();
 
-  const { data: { session } } = await supabase.auth.getSession();
-  if (session?.user && isAdmin(session.user)) {
-    try {
+    if (error) throw error;
+
+    if (data.session?.user) {
+      if (!isAdmin(data.session.user)) {
+        await supabase.auth.signOut();
+        showLoginMessage('هذا الحساب غير مصرح له بإدارة الموقع.');
+        return;
+      }
+
       await loadPlans();
       showDashboard();
-    } catch {
-      showMessage('تعذر تحميل الخطط. راجع جدول site_plans وسياسات RLS.');
     }
-  } else if (session?.user) {
-    await supabase.auth.signOut();
-    showMessage('هذا الحساب غير مصرح له بإدارة الموقع.');
+  } catch (error) {
+    console.error(error);
+    showLoginMessage('تعذر الاتصال بـ Supabase. أعد تحميل الصفحة.');
   }
 }
 
