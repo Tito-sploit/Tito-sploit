@@ -1,0 +1,9 @@
+const defaults=[{name:'اشتراك لمرة واحدة',price:'$49',note:'USD / مرة واحدة'},{name:'اشتراك شهري',price:'$999',note:'USD / شهرياً'},{name:'اشتراك سنوي',price:'$9,999',note:'USD / سنوياً'},{name:'عقد مخصص مفتوح',price:'حسب الاتفاق',note:'نطاق مخصص'}];
+const $=id=>document.getElementById(id);
+function load(){try{return JSON.parse(localStorage.getItem('titoPlans'))||defaults}catch{return defaults}}
+function draw(){ $('fields').innerHTML=load().map((p,i)=>`<div class="field"><label>${i+1}. ${p.name}</label><input data-index="${i}" value="${p.price.replaceAll('"','&quot;')}" aria-label="السعر"></div>`).join('')}
+function enter(){const configured=window.TITO_ADMIN_PASSWORD;if(!configured){$('loginMsg').textContent='ملف admin-config.js غير موجود أو لم يتم ضبط كلمة المرور. راجع README.';return}if($('pass').value===configured){$('login').classList.add('hidden');$('dashboard').classList.remove('hidden');draw()}else $('loginMsg').textContent='كلمة المرور غير صحيحة.'}
+$('loginBtn').addEventListener('click',enter);$('pass').addEventListener('keydown',e=>{if(e.key==='Enter')enter()});
+$('logout').addEventListener('click',()=>{$('dashboard').classList.add('hidden');$('login').classList.remove('hidden');$('pass').value=''});
+$('save').addEventListener('click',()=>{const data=load();document.querySelectorAll('#fields input').forEach(i=>data[Number(i.dataset.index)].price=i.value.trim());localStorage.setItem('titoPlans',JSON.stringify(data));$('status').textContent='تم الحفظ محلياً في هذا المتصفح فقط.'});
+$('reset').addEventListener('click',()=>{localStorage.removeItem('titoPlans');draw();$('status').textContent='تمت استعادة قيم المعاينة.'});
