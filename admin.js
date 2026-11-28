@@ -1,9 +1,175 @@
-const defaults=[{name:'اشتراك لمرة واحدة',price:'$49',note:'USD / مرة واحدة'},{name:'اشتراك شهري',price:'$999',note:'USD / شهرياً'},{name:'اشتراك سنوي',price:'$9,999',note:'USD / سنوياً'},{name:'عقد مخصص مفتوح',price:'حسب الاتفاق',note:'نطاق مخصص'}];
-const $=id=>document.getElementById(id);
-function load(){try{return JSON.parse(localStorage.getItem('titoPlans'))||defaults}catch{return defaults}}
-function draw(){ $('fields').innerHTML=load().map((p,i)=>`<div class="field"><label>${i+1}. ${p.name}</label><input data-index="${i}" value="${p.price.replaceAll('"','&quot;')}" aria-label="السعر"></div>`).join('')}
-function enter(){const configured=window.TITO_ADMIN_PASSWORD;if(!configured){$('loginMsg').textContent='ملف admin-config.js غير موجود أو لم يتم ضبط كلمة المرور. راجع README.';return}if($('pass').value===configured){$('login').classList.add('hidden');$('dashboard').classList.remove('hidden');draw()}else $('loginMsg').textContent='كلمة المرور غير صحيحة.'}
-$('loginBtn').addEventListener('click',enter);$('pass').addEventListener('keydown',e=>{if(e.key==='Enter')enter()});
-$('logout').addEventListener('click',()=>{$('dashboard').classList.add('hidden');$('login').classList.remove('hidden');$('pass').value=''});
-$('save').addEventListener('click',()=>{const data=load();document.querySelectorAll('#fields input').forEach(i=>data[Number(i.dataset.index)].price=i.value.trim());localStorage.setItem('titoPlans',JSON.stringify(data));$('status').textContent='تم الحفظ محلياً في هذا المتصفح فقط.'});
-$('reset').addEventListener('click',()=>{localStorage.removeItem('titoPlans');draw();$('status').textContent='تمت استعادة قيم المعاينة.'});
+const $ = id => document.getElementById(id);
+
+const defaults = [
+  { id: 1, name: 'اشتراك لمرة واحدة', price: '$49', note: 'USD / مرة واحدة', sort_order: 1 },
+  { id: 2, name: 'اشتراك شهري', price: '$999', note: 'USD / شهرياً', sort_order: 2 },
+  { id: 3, name: 'اشتراك سنوي', price: '$9,999', note: 'USD / سنوياً', sort_order: 3 },
+  { id: 4, name: 'عقد مخصص مفتوح', price: 'حسب الاتفاق', note: 'نطاق مخصص', sort_order: 4 }
+];
+
+let supabase;
+let currentPlans = [];
+
+function showMessage(message) {
+  $('loginMsg').textContent = message;
+}
+
+function isConfigured() {
+  return window.SUPABASE_URL &&
+    window.SUPABASE_PUBLISHABLE_KEY &&
+    window.SUPABASE_ADMIN_USER_ID &&
+    window.supabase?.createClient;
+}
+
+function isAdmin(user) {
+  return user && user.id === window.SUPABASE_ADMIN_USER_ID;
+}
+
+function showDashboard() {
+  $('login').classList.add('hidden');
+  $('dashboard').classList.remove('hidden');
+}
+
+function showLogin() {
+  $('dashboard').classList.add('hidden');
+  $('login').classList.remove('hidden');
+}
+
+async function loadPlans() {
+  const { data, error } = await supabase
+    .from('site_plans')
+    .select('id,name,price,note,sort_order')
+    .order('sort_order', { ascending: true });
+
+  if (error) throw error;
+  currentPlans = data || [];
+  draw();
+}
+
+function draw() {
+  $('fields').innerHTML = currentPlans.map((plan) => `
+    <div class="field">
+      <label>${plan.sort_order}. ${plan.name}</label>
+      <input data-id="${plan.id}" value="${String(plan.price).replaceAll('"', '&quot;')}" aria-label="السعر">
+    </div>
+  `).join('');
+}
+
+async function enter() {
+  if (!isConfigured()) {
+    showMessage('إعداد Supabase غير مكتمل. راجع ملف supabase-config.js.');
+    return;
+  }
+
+  const email = $('email').value.trim();
+  const password = $('pass').value;
+  if (!email || !password) {
+    showMessage('أدخل البريد الإلكتروني وكلمة المرور.');
+    return;
+  }
+
+  $('loginBtn').disabled = true;
+  showMessage('جارٍ التحقق من بيانات الدخول...');
+
+  const { data, error } = await supabase.auth.signInWithPassword({ email, password });
+  $('loginBtn').disabled = false;
+
+  if (error) {
+    showMessage('تعذر تسجيل الدخول. تحقق من البريد وكلمة المرور.');
+    return;
+  }
+
+  if (!isAdmin(data.user)) {
+    await supabase.auth.signOut();
+    showMessage('هذا الحساب غير مصرح له بإدارة الموقع.');
+    return;
+  }
+
+  try {
+    await loadPlans();
+    showDashboard();
+    showMessage('');
+  } catch (err) {
+    showMessage('تم تسجيل الدخول، لكن تعذر تحميل الخطط. راجع إعداد جدول site_plans وسياسات RLS.');
+  }
+}
+
+async function savePlans() {
+  const inputs = [...document.querySelectorAll('#fields input[data-id]')];
+  $('status').textContent = 'جارٍ حفظ التغييرات...';
+
+  for (const input of inputs) {
+    const { error } = await supabase
+      .from('site_plans')
+      .update({ price: input.value.trim() })
+      .eq('id', Number(input.dataset.id));
+
+    if (error) {
+      $('status').textContent = 'لم يكتمل الحفظ. تحقق من صلاحيات RLS واتصال المشروع.';
+      return;
+    }
+  }
+
+  $('status').textContent = 'تم حفظ الأسعار في قاعدة البيانات، وستظهر للزوار بعد تحديث الموقع.';
+}
+
+async function resetPlans() {
+  for (const plan of defaults) {
+    const { error } = await supabase
+      .from('site_plans')
+      .update({ name: plan.name, price: plan.price, note: plan.note, sort_order: plan.sort_order })
+      .eq('id', plan.id);
+
+    if (error) {
+      $('status').textContent = 'تعذرت استعادة القيم الافتراضية. تحقق من صلاحيات RLS.';
+      return;
+    }
+  }
+
+  await loadPlans();
+  $('status').textContent = 'تمت استعادة القيم الافتراضية في قاعدة البيانات.';
+}
+
+async function init() {
+  if (!isConfigured()) {
+    showMessage('ملف supabase-config.js غير مكتمل أو مكتبة Supabase لم تُحمّل.');
+    return;
+  }
+
+  supabase = window.supabase.createClient(
+    window.SUPABASE_URL,
+    window.SUPABASE_PUBLISHABLE_KEY
+  );
+
+  $('loginBtn').addEventListener('click', enter);
+  $('pass').addEventListener('keydown', event => {
+    if (event.key === 'Enter') enter();
+  });
+  $('email').addEventListener('keydown', event => {
+    if (event.key === 'Enter') enter();
+  });
+
+  $('logout').addEventListener('click', async () => {
+    await supabase.auth.signOut();
+    $('pass').value = '';
+    showLogin();
+  });
+
+  $('save').addEventListener('click', savePlans);
+  $('reset').addEventListener('click', resetPlans);
+
+  const { data: { session } } = await supabase.auth.getSession();
+  if (session?.user && isAdmin(session.user)) {
+    try {
+      await loadPlans();
+      showDashboard();
+    } catch {
+      showMessage('تعذر تحميل الخطط. راجع جدول site_plans وسياسات RLS.');
+    }
+  } else if (session?.user) {
+    await supabase.auth.signOut();
+    showMessage('هذا الحساب غير مصرح له بإدارة الموقع.');
+  }
+}
+
+init();
