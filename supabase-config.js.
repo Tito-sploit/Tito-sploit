@@ -1,1 +1,5 @@
-https://uxzqbizbrqmzkpxutetn.supabase.co
+ window.SUPABASE_URL =
+  "https://uxzqbizbrqmzkpxutetn.supabase.co";
+
+window.SUPABASE_ANON_KEY =
+  "sb_publishable_SCY45fdULn_Q1IhkmZx7SQ_S71Ol-ij";
