@@ -27,8 +27,8 @@ create policy "Only configured admin can update site plans"
 on public.site_plans
 for update
 to authenticated
-using (auth.uid() = 'PASTE_ADMIN_USER_UUID_HERE'::uuid)
-with check (auth.uid() = 'PASTE_ADMIN_USER_UUID_HERE'::uuid);
+using (auth.uid() = 'b1ad0b91-e3d4-4f7e-94b7-aeaae4d70b4c::uuid)
+with check (auth.uid() = 'b1ad0b91-e3d4-4f7e-94b7-aeaae4d70b4c'::uuid);
 
 insert into public.site_plans (id, name, price, note, sort_order)
 values
