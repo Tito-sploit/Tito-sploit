@@ -1,5 +1,4 @@
 const phone='201277382626', tg='titosploit', email='elsayedm0hamed19850@gmail.com';
-const plans=[['اشتراك لمرة واحدة','$49','USD / مرة واحدة'],['اشتراك شهري','$999','USD / شهرياً'],['اشتراك سنوي','$9,999','USD / سنوياً'],['عقد مخصص مفتوح','حسب الاتفاق','نطاق مخصص']];
 const categories=[
 ['01','IDOR وBroken Access Control — التحكم في الوصول والوصول غير المصرح للموارد'],
 ['02','Injection — SQL / NoSQL / LDAP / XPath / OS Command / Code / Header / CRLF / Log'],
@@ -45,37 +44,3 @@ document.querySelectorAll('.plan-btn').forEach(btn=>btn.addEventListener('click'
  choice.hidden=false;choice.scrollIntoView({behavior:'smooth',block:'center'});
 }));
 document.getElementById('closeChoice').addEventListener('click',()=>choice.hidden=true);
-
-// تحميل الأسعار المنشورة من Supabase. المفتاح Publishable عام بطبيعته؛
- // لا تضع هنا أي Secret key أو service_role.
-(async function loadPublishedPlans() {
-  if (!window.supabase?.createClient ||
-      !window.SUPABASE_URL ||
-      !window.SUPABASE_PUBLISHABLE_KEY) return;
-
-  const client = window.supabase.createClient(
-    window.SUPABASE_URL,
-    window.SUPABASE_PUBLISHABLE_KEY
-  );
-
-  const { data, error } = await client
-    .from('site_plans')
-    .select('name,price,note,sort_order')
-    .order('sort_order', { ascending: true });
-
-  if (error || !data?.length) return;
-
-  const cards = document.querySelectorAll('#plans .plan');
-  data.forEach((plan, index) => {
-    const card = cards[index];
-    if (!card) return;
-    const title = card.querySelector('h3');
-    const price = card.querySelector('.price strong');
-    const note = card.querySelector('.price small');
-    const button = card.querySelector('.plan-btn');
-    if (title) title.textContent = plan.name;
-    if (price) price.textContent = plan.price;
-    if (note) note.textContent = plan.note;
-    if (button) button.dataset.plan = plan.name;
-  });
-})();
